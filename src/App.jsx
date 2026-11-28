@@ -1,329 +1,174 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { t } from './i18n.js';
 import { speak, stopSpeaking, isSpeechRecognitionSupported, listen } from './speech.js';
 import { parseInput, parseYesNo } from './parser.js';
 import { getResults, canShowResults } from './eligibility.js';
 import schemes from './schemes.js';
 
-const SCREENS = { lang: 'lang', mode: 'mode', consent: 'consent', ask: 'ask', results: 'results', detail: 'detail', docs: 'docs', apply: 'apply', tracker: 'tracker', helper: 'helper' };
-
 const QUESTIONS = ['age', 'occupation', 'income', 'land', 'disability', 'gender'];
 
 const AGE_BANDS = [
-  { label: 'under18', max: 17, mid: 10 },
-  { label: 'age1825', min: 18, max: 25, mid: 22 },
-  { label: 'age2640', min: 26, max: 40, mid: 33 },
-  { label: 'age4159', min: 41, max: 59, mid: 50 },
-  { label: 'age60plus', min: 60, mid: 65 },
+  { label: 'Under 18', value: 10 },
+  { label: '18–25', value: 22 },
+  { label: '26–40', value: 33 },
+  { label: '41–59', value: 50 },
+  { label: '60+', value: 65 },
 ];
 
 const INCOME_BANDS = [
-  { label: 'under1L', value: 100000 },
-  { label: 'income1to2_5', value: 250000 },
-  { label: 'income2_5to5', value: 500000 },
-  { label: 'above5L', value: 600000 },
+  { label: 'Under ₹1 Lakh', value: 100000 },
+  { label: '₹1–2.5 Lakh', value: 250000 },
+  { label: '₹2.5–5 Lakh', value: 500000 },
+  { label: 'Above ₹5 Lakh', value: 600000 },
 ];
 
-const OCCS = ['farmer', 'student', 'worker', 'homemaker', 'senior', 'other'];
+const OCCS = [
+  { label: 'Farmer', value: 'farmer' },
+  { label: 'Student', value: 'student' },
+  { label: 'Worker', value: 'worker' },
+  { label: 'Homemaker', value: 'homemaker' },
+  { label: 'Senior Citizen', value: 'senior' },
+  { label: 'Other', value: 'other' },
+];
 
-function loadStorage() {
-  try {
-    return JSON.parse(localStorage.getItem('ss_data') || '{}');
-  } catch { return {}; }
+const OCC_LABELS_TA = ['விவசாயி', 'மாணவர்', 'தொழிலாளி', 'இல்லத்தரசி', 'முதியவர்', 'மற்றவை'];
+const OCC_LABELS_HI = ['किसान', 'छात्र', 'मजदूर', 'गृहिणी', 'वरिष्ठ नागरिक', 'अन्य'];
+
+function occLabel(lang, value) {
+  const idx = OCCS.findIndex(o => o.value === value);
+  if (lang === 'ta' && idx >= 0) return OCC_LABELS_TA[idx];
+  if (lang === 'hi' && idx >= 0) return OCC_LABELS_HI[idx];
+  return OCCS.find(o => o.value === value)?.label || value;
 }
 
+function incomeLabel(lang, value) {
+  if (value <= 100000) return lang === 'ta' ? '₹1 லட்சத்திற்கு கீழ்' : lang === 'hi' ? '₹1 लाख से कम' : 'Under ₹1 Lakh';
+  if (value <= 250000) return lang === 'ta' ? '₹1–2.5 லட்சம்' : lang === 'hi' ? '₹1–2.5 लाख' : '₹1–2.5 Lakh';
+  if (value <= 500000) return lang === 'ta' ? '₹2.5–5 லட்சம்' : lang === 'hi' ? '₹2.5–5 लाख' : '₹2.5–5 Lakh';
+  return lang === 'ta' ? '₹5 லட்சத்திற்கு மேல்' : lang === 'hi' ? '₹5 लाख से ऊपर' : 'Above ₹5 Lakh';
+}
+
+function formatConfirm(lang, question, value) {
+  if (question === 'age') return `${value} ${lang === 'ta' ? 'வயது' : lang === 'hi' ? 'साल' : 'years old'}`;
+  if (question === 'occupation') return occLabel(lang, value);
+  if (question === 'income') return incomeLabel(lang, value);
+  if (question === 'land') return value ? (lang === 'ta' ? 'நிலம் உள்ளது' : lang === 'hi' ? 'जमीन है' : 'You own land') : (lang === 'ta' ? 'நிலம் இல்லை' : lang === 'hi' ? 'जमीन नहीं' : 'No land');
+  if (question === 'disability') return value ? (lang === 'ta' ? 'குறைபாடு உள்ளது' : lang === 'hi' ? 'विकलांगता है' : 'Has disability') : (lang === 'ta' ? 'குறைபாடு இல்லை' : lang === 'hi' ? 'विकलांगता नहीं' : 'No disability');
+  if (question === 'gender') return value === 'female' ? (lang === 'ta' ? 'பெண்' : lang === 'hi' ? 'महिला' : 'Female') : (lang === 'ta' ? 'ஆண்' : lang === 'hi' ? 'पुरुष' : 'Male');
+  return String(value);
+}
+
+function questionText(lang, q) {
+  const map = {
+    age: { ta: 'உங்கள் வயது என்ன?', hi: 'आपकी उम्र क्या है?', en: 'How old are you?' },
+    occupation: { ta: 'உங்கள் தொழில் என்ன?', hi: 'आपका व्यवसाय क्या है?', en: 'What is your occupation?' },
+    income: { ta: 'உங்கள் குடும்பத்தின் வருட வருமானம் என்ன?', hi: 'आपके परिवार की सालाना आय कितनी है?', en: 'What is your family\'s yearly income?' },
+    land: { ta: 'நீங்கள் நிலம் வைத்திருக்கிறீர்களா?', hi: 'क्या आपके पास जमीन है?', en: 'Do you own any land?' },
+    disability: { ta: 'உங்களுக்கு ஏதேனும் உடல் குறைபாடு உள்ளதா?', hi: 'क्या आपको कोई विकलांगता है?', en: 'Do you have any disability?' },
+    gender: { ta: 'நீங்கள் பெண்ணா அல்லது ஆணா?', hi: 'आप महिला हैं या पुरुष?', en: 'What is your gender?' },
+  };
+  return (map[q] || {})[lang] || (map[q] || {}).en || q;
+}
+
+function loadStorage() {
+  try { return JSON.parse(localStorage.getItem('ss_data') || '{}'); } catch { return {}; }
+}
 function saveStorage(data) {
   try { localStorage.setItem('ss_data', JSON.stringify(data)); } catch {}
 }
 
-function MicButton({ onClick, listening, disabled }) {
-  return (
-    <button
-      className={`mic-btn ${listening ? 'mic-active' : ''}`}
-      onClick={onClick}
-      disabled={disabled}
-      aria-label="Start listening"
-    >
-      <span className="mic-icon">{listening ? '⏹' : '🎤'}</span>
-      <span className="mic-label">{listening ? 'Listening…' : 'Speak'}</span>
-    </button>
-  );
-}
-
-function ReplayButton({ text, lang }) {
-  return (
-    <button className="replay-btn" onClick={() => speak(text, lang)}>
-      ▶ {t(lang, 'replay')}
-    </button>
-  );
-}
-
-function BottomNav({ lang, screen, setScreen, mode, onDeleteData, onTalkHuman }) {
-  return (
-    <nav className="bottom-nav">
-      <button
-        className={screen === SCREENS.ask || screen === SCREENS.results ? 'nav-active' : ''}
-        onClick={() => setScreen(canShowResults ? SCREENS.results : SCREENS.ask)}
-      >
-        🏠 Home
-      </button>
-      <button
-        className={screen === SCREENS.tracker ? 'nav-active' : ''}
-        onClick={() => setScreen(SCREENS.tracker)}
-      >
-        📋 {t(lang, 'tracker')}
-      </button>
-      {mode === 'helper' && (
-        <button
-          className={screen === SCREENS.helper ? 'nav-active' : ''}
-          onClick={() => setScreen(SCREENS.helper)}
-        >
-          👥 {t(lang, 'helperDash')}
-        </button>
-      )}
-      <button onClick={onTalkHuman}>📞 {t(lang, 'talkHuman')}</button>
-      <button onClick={onDeleteData} className="delete-btn">🗑 {t(lang, 'deleteData')}</button>
-    </nav>
-  );
-}
-
+// ---- Main App ----
 export default function App() {
   const stored = loadStorage();
-
-  const [screen, setScreen] = useState(stored.screen || SCREENS.lang);
+  const [screen, setScreen] = useState(stored.screen || 'lang');
   const [lang, setLang] = useState(stored.lang || 'en');
   const [mode, setMode] = useState(stored.mode || 'self');
   const [profile, setProfile] = useState(stored.profile || {});
   const [applications, setApplications] = useState(stored.applications || []);
-  const [helperLog, setHelperLog] = useState(stored.helperLog || []);
-
-  const [qIndex, setQIndex] = useState(0);
-  const [pendingValue, setPendingValue] = useState(null);
-  const [confirming, setConfirming] = useState(false);
-  const [voiceError, setVoiceError] = useState(null);
-  const [voiceDenied, setVoiceDenied] = useState(!isSpeechRecognitionSupported());
-  const [listening, setListening] = useState(false);
-  const [recognition, setRecognition] = useState(null);
-  const [ageInput, setAgeInput] = useState('');
-  const [retryCount, setRetryCount] = useState(0);
-
   const [selectedScheme, setSelectedScheme] = useState(null);
+  const [applyScheme, setApplyScheme] = useState(null);
   const [helplineVisible, setHelplineVisible] = useState(false);
   const [reminderMsg, setReminderMsg] = useState(null);
-  const [applyScheme, setApplyScheme] = useState(null);
-  const [applyName, setApplyName] = useState('');
-
-  const persist = useCallback((patch) => {
-    const next = { screen, lang, mode, profile, applications, helperLog, ...patch };
-    saveStorage(next);
-  }, [screen, lang, mode, profile, applications, helperLog]);
 
   useEffect(() => {
-    persist({});
-  }, [screen, lang, mode, profile, applications, helperLog]);
+    saveStorage({ screen, lang, mode, profile, applications });
+  }, [screen, lang, mode, profile, applications]);
 
-  function goTo(s) { setScreen(s); persist({ screen: s }); }
+  function goTo(s) { setScreen(s); }
 
-  function handleDeleteData() {
+  function handleDelete() {
     localStorage.removeItem('ss_data');
-    setScreen(SCREENS.lang); setLang('en'); setMode('self');
-    setProfile({}); setApplications([]); setHelperLog([]);
-    setQIndex(0); setPendingValue(null); setConfirming(false);
+    setScreen('lang'); setLang('en'); setMode('self');
+    setProfile({}); setApplications([]);
   }
 
-  function handleTalkHuman() {
-    setHelplineVisible(true);
-    speak(t(lang, 'helplineNote'), lang);
+  if (screen === 'lang') {
+    return <LangScreen onSelect={(l) => { setLang(l); goTo('chat'); }} />;
   }
 
-  // ---- Language screen ----
-  if (screen === SCREENS.lang) {
-    return <LangScreen onSelect={(l) => { setLang(l); goTo(SCREENS.mode); }} />;
-  }
-
-  // ---- Mode screen ----
-  if (screen === SCREENS.mode) {
-    return <ModeScreen lang={lang} onSelect={(m) => { setMode(m); goTo(SCREENS.consent); speak(t(lang, 'consentText'), lang); }} />;
-  }
-
-  // ---- Consent screen ----
-  if (screen === SCREENS.consent) {
+  if (screen === 'chat') {
     return (
-      <div className="screen">
-        <h2>{t(lang, 'consentTitle')}</h2>
-        <p className="consent-text">{t(lang, 'consentText')}</p>
-        <ReplayButton text={t(lang, 'consentText')} lang={lang} />
-        <div className="btn-row">
-          <button className="big-btn primary" onClick={() => { goTo(SCREENS.ask); setQIndex(0); speak(questionText(lang, 0), lang); }}>
-            {t(lang, 'agree')}
-          </button>
-          <button className="big-btn danger" onClick={handleDeleteData}>
-            {t(lang, 'deleteData')}
-          </button>
-        </div>
-      </div>
+      <ChatScreen
+        lang={lang} mode={mode} setMode={setMode}
+        profile={profile} setProfile={setProfile}
+        onResults={() => goTo('results')}
+        onDelete={handleDelete}
+        onTalkHuman={() => setHelplineVisible(true)}
+        helplineVisible={helplineVisible}
+        setHelplineVisible={setHelplineVisible}
+      />
     );
   }
 
-  // ---- Ask screen ----
-  if (screen === SCREENS.ask) {
+  if (screen === 'results') {
     return (
-      <AskScreen
-        lang={lang} profile={profile} setProfile={setProfile}
-        qIndex={qIndex} setQIndex={setQIndex}
-        pendingValue={pendingValue} setPendingValue={setPendingValue}
-        confirming={confirming} setConfirming={setConfirming}
-        voiceError={voiceError} setVoiceError={setVoiceError}
-        voiceDenied={voiceDenied} setVoiceDenied={setVoiceDenied}
-        listening={listening} setListening={setListening}
-        recognition={recognition} setRecognition={setRecognition}
-        ageInput={ageInput} setAgeInput={setAgeInput}
-        retryCount={retryCount} setRetryCount={setRetryCount}
-        onDone={() => goTo(SCREENS.results)}
-        mode={mode}
-        onDeleteData={handleDeleteData} onTalkHuman={handleTalkHuman}
-        setScreen={setScreen} applications={applications} helperLog={helperLog}
+      <ResultsScreen
+        lang={lang} profile={profile}
+        onDetail={(r) => { setSelectedScheme(r); goTo('detail'); }}
+        onApply={(s) => { setApplyScheme(s); goTo('apply'); }}
+        onBack={() => goTo('chat')}
+        onDelete={handleDelete}
+        onTalkHuman={() => setHelplineVisible(true)}
         helplineVisible={helplineVisible} setHelplineVisible={setHelplineVisible}
       />
     );
   }
 
-  // ---- Results screen ----
-  if (screen === SCREENS.results) {
-    const { likely, maybe } = getResults(profile);
-    const total = likely.length + maybe.length;
-    const msg = total > 0 ? t(lang, 'youMayQualify', { n: total }) : t(lang, 'noSchemes');
+  if (screen === 'detail' && selectedScheme) {
     return (
-      <div className="screen">
-        {helplineVisible && <HelplineModal lang={lang} onClose={() => setHelplineVisible(false)} />}
-        <h2>{msg}</h2>
-        <ReplayButton text={msg} lang={lang} />
-        <div className="sample-banner">{t(lang, 'sampleBanner')}</div>
-
-        {likely.length > 0 && (
-          <section>
-            <h3 className="section-label likely-label">{t(lang, 'likely')}</h3>
-            {likely.map(r => (
-              <SchemeCard key={r.scheme.id} result={r} lang={lang}
-                onDetail={() => { setSelectedScheme(r); goTo(SCREENS.detail); }}
-                onApply={() => { setApplyScheme(r.scheme); goTo(SCREENS.apply); }}
-              />
-            ))}
-          </section>
-        )}
-
-        {maybe.length > 0 && (
-          <section>
-            <h3 className="section-label maybe-label">{t(lang, 'maybe')}</h3>
-            {maybe.map(r => (
-              <SchemeCard key={r.scheme.id} result={r} lang={lang}
-                onDetail={() => { setSelectedScheme(r); goTo(SCREENS.detail); }}
-                onApply={() => { setApplyScheme(r.scheme); goTo(SCREENS.apply); }}
-              />
-            ))}
-          </section>
-        )}
-
-        {total === 0 && <p className="no-schemes">{t(lang, 'noSchemes')}</p>}
-
-        <BottomNav lang={lang} screen={screen} setScreen={goTo} mode={mode}
-          onDeleteData={handleDeleteData} onTalkHuman={handleTalkHuman} />
-      </div>
-    );
-  }
-
-  // ---- Detail screen ----
-  if (screen === SCREENS.detail && selectedScheme) {
-    const { scheme, reasons, missingFields } = selectedScheme;
-    return (
-      <div className="screen">
-        {helplineVisible && <HelplineModal lang={lang} onClose={() => setHelplineVisible(false)} />}
-        <button className="back-btn" onClick={() => goTo(SCREENS.results)}>← {t(lang, 'back')}</button>
-        <div className="sample-banner">{t(lang, 'sampleBanner')}</div>
-        <h2>{scheme.name[lang] || scheme.name.en}</h2>
-        <div className="detail-section">
-          <strong>{t(lang, 'benefit')}:</strong>
-          <p>{scheme.benefit[lang] || scheme.benefit.en}</p>
-        </div>
-        <div className="detail-section">
-          <strong>{t(lang, 'whyThis')}:</strong>
-          <ul>{reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
-          {missingFields.length > 0 && (
-            <p className="missing-note">{t(lang, 'needsAnswer', { field: missingFields.join(', ') })}</p>
-          )}
-        </div>
-        <div className="detail-section">
-          <strong>{t(lang, 'documents')}:</strong>
-          <ul>{(scheme.documents[lang] || scheme.documents.en).map((d, i) => <li key={i}>{d}</li>)}</ul>
-        </div>
-        <div className="detail-section">
-          <strong>{t(lang, 'whereToApply')}:</strong>
-          <p>{scheme.whereToApply[lang] || scheme.whereToApply.en}</p>
-        </div>
-        <div className="detail-section">
-          <small>{t(lang, 'lastVerified')}: {scheme.lastVerified}</small>
-        </div>
-        <button className="big-btn primary" onClick={() => { setApplyScheme(scheme); goTo(SCREENS.apply); }}>
-          {t(lang, 'applyNow')}
-        </button>
-        <BottomNav lang={lang} screen={screen} setScreen={goTo} mode={mode}
-          onDeleteData={handleDeleteData} onTalkHuman={handleTalkHuman} />
-      </div>
-    );
-  }
-
-  // ---- Docs screen ----
-  if (screen === SCREENS.docs && selectedScheme) {
-    return (
-      <DocsScreen lang={lang} scheme={selectedScheme.scheme}
-        onBack={() => goTo(SCREENS.detail)}
-        onDeleteData={handleDeleteData} onTalkHuman={handleTalkHuman}
-        screen={screen} setScreen={goTo} mode={mode}
+      <DetailScreen
+        lang={lang} result={selectedScheme}
+        onApply={() => { setApplyScheme(selectedScheme.scheme); goTo('apply'); }}
+        onBack={() => goTo('results')}
+        onDelete={handleDelete}
+        onTalkHuman={() => setHelplineVisible(true)}
         helplineVisible={helplineVisible} setHelplineVisible={setHelplineVisible}
       />
     );
   }
 
-  // ---- Apply screen ----
-  if (screen === SCREENS.apply && applyScheme) {
+  if (screen === 'apply' && applyScheme) {
     return (
-      <ApplyScreen lang={lang} scheme={applyScheme} profile={profile}
-        applyName={applyName} setApplyName={setApplyName}
-        onSubmit={(app) => {
-          const newApps = [...applications, app];
-          setApplications(newApps);
-          if (mode === 'helper') {
-            setHelperLog(prev => [...prev, { ...app, helper: true }]);
-          }
-          goTo(SCREENS.tracker);
-        }}
-        onBack={() => goTo(SCREENS.results)}
-        onDeleteData={handleDeleteData} onTalkHuman={handleTalkHuman}
-        screen={screen} setScreen={goTo} mode={mode}
+      <ApplyScreen
+        lang={lang} scheme={applyScheme} profile={profile}
+        onSubmit={(app) => { setApplications(prev => [...prev, app]); goTo('tracker'); }}
+        onBack={() => goTo('results')}
+        onDelete={handleDelete}
+        onTalkHuman={() => setHelplineVisible(true)}
         helplineVisible={helplineVisible} setHelplineVisible={setHelplineVisible}
       />
     );
   }
 
-  // ---- Tracker screen ----
-  if (screen === SCREENS.tracker) {
+  if (screen === 'tracker') {
     return (
-      <TrackerScreen lang={lang} applications={applications} setApplications={setApplications}
-        onDeleteData={handleDeleteData} onTalkHuman={handleTalkHuman}
-        screen={screen} setScreen={goTo} mode={mode}
+      <TrackerScreen
+        lang={lang} applications={applications} setApplications={setApplications}
+        onDelete={handleDelete}
+        onTalkHuman={() => setHelplineVisible(true)}
         reminderMsg={reminderMsg} setReminderMsg={setReminderMsg}
         helplineVisible={helplineVisible} setHelplineVisible={setHelplineVisible}
-      />
-    );
-  }
-
-  // ---- Helper dashboard ----
-  if (screen === SCREENS.helper) {
-    return (
-      <HelperDash lang={lang} helperLog={helperLog} applications={applications}
-        onDeleteData={handleDeleteData} onTalkHuman={handleTalkHuman}
-        screen={screen} setScreen={goTo} mode={mode}
-        helplineVisible={helplineVisible} setHelplineVisible={setHelplineVisible}
+        onBack={() => goTo('results')}
       />
     );
   }
@@ -331,308 +176,460 @@ export default function App() {
   return <div className="screen"><p>Loading…</p></div>;
 }
 
-// ---- Language selection screen ----
+// ---- Language screen ----
 function LangScreen({ onSelect }) {
   useEffect(() => {
-    speak('Welcome to Sarkari Saathi! Which language do you prefer?', 'en');
+    setTimeout(() => speak('Welcome to Sarkari Saathi! Choose your language.', 'en'), 300);
   }, []);
 
   return (
-    <div className="screen lang-screen">
-      <h1 className="app-title">Sarkari Saathi</h1>
-      <p className="welcome-text">Welcome! Choose your language.</p>
+    <div className="lang-screen">
+      <div className="lang-logo">🏛️</div>
+      <h1 className="lang-title">Sarkari Saathi</h1>
+      <p className="lang-subtitle">Your government scheme assistant</p>
+      <p className="lang-subtitle" style={{ marginTop: 4 }}>सरकारी योजना सहायक · அரசு திட்ட உதவியாளர்</p>
       <div className="lang-btn-group">
-        <button className="lang-btn lang-btn-primary" onClick={() => { stopSpeaking(); speak('For yourself, or helping someone?', 'en'); onSelect('en'); }}>
+        <button className="lang-opt lang-opt-en" onClick={() => { stopSpeaking(); onSelect('en'); }}>
           🇬🇧 English
-          <span className="lang-default-badge">Default</span>
         </button>
-        <button className="lang-btn" onClick={() => { stopSpeaking(); speak('நீங்கள் யாருக்காக விண்ணப்பிக்கிறீர்கள்?', 'ta'); onSelect('ta'); }}>
+        <button className="lang-opt" onClick={() => { stopSpeaking(); onSelect('ta'); }}>
           தமிழ்
         </button>
-        <button className="lang-btn" onClick={() => { stopSpeaking(); speak('यह किसके लिए है?', 'hi'); onSelect('hi'); }}>
+        <button className="lang-opt" onClick={() => { stopSpeaking(); onSelect('hi'); }}>
           हिन्दी
         </button>
       </div>
-      <p className="lang-hint">Tap to select · You can speak in Tamil, Hindi, or English at any time</p>
     </div>
   );
 }
 
-// ---- Mode screen ----
-function ModeScreen({ lang, onSelect }) {
-  const msg = lang === 'ta'
-    ? 'இது உங்களுக்காகவா அல்லது வேறொருவருக்கு உதவுகிறீர்களா?'
-    : lang === 'hi'
-    ? 'यह आपके लिए है या किसी और की मदद कर रहे हैं?'
-    : 'Is this for yourself, or are you helping someone else?';
+// ---- Chat screen (core voice flow) ----
+const CHAT_STEPS = ['consent', 'mode', ...QUESTIONS, 'done'];
+
+function ChatScreen({ lang, mode, setMode, profile, setProfile, onResults, onDelete, onTalkHuman, helplineVisible, setHelplineVisible }) {
+  const [messages, setMessages] = useState([]);
+  const [step, setStep] = useState('consent');
+  const [awaitConfirm, setAwaitConfirm] = useState(null); // { question, value }
+  const [listening, setListening] = useState(false);
+  const [voiceDenied, setVoiceDenied] = useState(!isSpeechRecognitionSupported());
+  const [ageInput, setAgeInput] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
+  const bottomRef = useRef(null);
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+
+  function addMsg(role, text, opts = {}) {
+    setMessages(prev => [...prev, { role, text, ...opts }]);
+  }
+
+  function botSay(text, opts = {}) {
+    addMsg('bot', text, opts);
+    speak(text, lang);
+  }
+
+  function userSay(text) {
+    addMsg('user', text);
+  }
 
   useEffect(() => {
-    speak(msg, lang);
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  // Start conversation
+  useEffect(() => {
+    const greeting = lang === 'ta'
+      ? 'வணக்கம்! நான் சர்க்கார் சாத்தி. உங்களுக்கு பொருந்தும் அரசு திட்டங்களை கண்டுபிடிக்க உதவுவேன்.'
+      : lang === 'hi'
+      ? 'नमस्ते! मैं सरकारी साथी हूँ। मैं आपके लिए सही सरकारी योजनाएं खोजने में मदद करूँगा।'
+      : 'Hello! I am Sarkari Saathi. I will help you find government schemes you may qualify for.';
+
+    const consentMsg = lang === 'ta'
+      ? 'உங்கள் குரல் உங்கள் உலாவியில் மட்டுமே பயன்படுத்தப்படும். ஆதார் அல்லது வங்கி எண்களை சொல்லாதீர்கள். தொடரலாமா?'
+      : lang === 'hi'
+      ? 'आपकी आवाज़ केवल आपके ब्राउज़र में प्रोसेस होती है। कृपया आधार या बैंक नंबर न बोलें। क्या हम आगे बढ़ें?'
+      : "Your voice is only processed in your browser. Please don't say Aadhaar or bank numbers. Ready to start?";
+
+    setTimeout(() => {
+      addMsg('bot', greeting);
+      speak(greeting, lang);
+      setTimeout(() => {
+        addMsg('bot', consentMsg, { isConsent: true });
+        speak(consentMsg, lang);
+      }, 1200);
+    }, 400);
   }, []);
 
-  return (
-    <div className="screen">
-      <h2>{msg}</h2>
-      <ReplayButton text={msg} lang={lang} />
-      <div className="btn-row" style={{ marginTop: '1.5rem' }}>
-        <button className="big-btn primary" onClick={() => onSelect('self')}>
-          {t(lang, 'selfMode')}
-        </button>
-        <button className="big-btn" onClick={() => onSelect('helper')}>
-          {t(lang, 'helperMode')}
-        </button>
-      </div>
-    </div>
-  );
-}
+  function advanceStep(currentProfile) {
+    // Find next unanswered question
+    const remaining = QUESTIONS.filter(q => currentProfile[q] === undefined);
 
-// ---- Helper: question text ----
-function questionText(lang, index) {
-  const keys = ['askAge', 'askOccupation', 'askIncome', 'askLand', 'askDisability', 'askGender'];
-  return t(lang, keys[index] || 'askAge');
-}
+    if (remaining.length === 0 || (currentProfile.age !== undefined && currentProfile.occupation !== undefined && currentProfile.income !== undefined)) {
+      // We have minimum required — offer results
+      const doneMsg = lang === 'ta'
+        ? 'நன்றி! இப்போது உங்களுக்கு பொருந்தும் திட்டங்களை காட்டுகிறேன்.'
+        : lang === 'hi'
+        ? 'धन्यवाद! अब मैं आपके लिए योजनाएं दिखाता हूँ।'
+        : 'Great, thank you! Let me show you the schemes you may qualify for.';
 
-// ---- AskScreen ----
-function AskScreen({ lang, profile, setProfile, qIndex, setQIndex, pendingValue, setPendingValue, confirming, setConfirming, voiceError, setVoiceError, voiceDenied, setVoiceDenied, listening, setListening, recognition, setRecognition, ageInput, setAgeInput, retryCount, setRetryCount, onDone, mode, onDeleteData, onTalkHuman, setScreen, applications, helperLog, helplineVisible, setHelplineVisible }) {
-  const question = QUESTIONS[qIndex];
-  const qText = questionText(lang, qIndex);
+      setTimeout(() => {
+        addMsg('bot', doneMsg, { showResults: true });
+        speak(doneMsg, lang);
+      }, 300);
+      setStep('done');
+      return;
+    }
 
-  useEffect(() => {
-    speak(qText, lang);
-  }, [qIndex]);
+    const nextQ = remaining[0];
+    setStep(nextQ);
+    const qText = questionText(lang, nextQ);
+    setTimeout(() => {
+      addMsg('bot', qText, { question: nextQ });
+      speak(qText, lang);
+    }, 300);
+  }
+
+  function handleConsentYes() {
+    userSay(lang === 'ta' ? 'ஒப்புக்கொள்கிறேன்' : lang === 'hi' ? 'हाँ, शुरू करें' : 'Yes, let\'s start');
+    const modeMsg = lang === 'ta'
+      ? 'இது உங்களுக்காகவா அல்லது வேறொருவருக்கு உதவுகிறீர்களா?'
+      : lang === 'hi'
+      ? 'क्या यह आपके लिए है या किसी और के लिए?'
+      : 'Is this for yourself, or are you helping someone else?';
+    setTimeout(() => {
+      addMsg('bot', modeMsg, { isModeQ: true });
+      speak(modeMsg, lang);
+    }, 400);
+    setStep('mode');
+  }
+
+  function handleModeSelect(m) {
+    setMode(m);
+    const label = m === 'self'
+      ? (lang === 'ta' ? 'என்னுடையது' : lang === 'hi' ? 'मेरे लिए' : 'For myself')
+      : (lang === 'ta' ? 'யாரோவொருவருக்கு உதவுகிறேன்' : lang === 'hi' ? 'किसी और के लिए' : "Helping someone else");
+    userSay(label);
+    const ageQ = questionText(lang, 'age');
+    setTimeout(() => {
+      addMsg('bot', ageQ, { question: 'age' });
+      speak(ageQ, lang);
+    }, 400);
+    setStep('age');
+  }
+
+  function handleTapAnswer(question, value) {
+    const display = formatConfirm(lang, question, value);
+    const confirmMsg = lang === 'ta'
+      ? `நான் கேட்டது: ${display}. சரியா?`
+      : lang === 'hi'
+      ? `मैंने सुना: ${display}. क्या यह सही है?`
+      : `I heard: ${display}. Is that right?`;
+    userSay(display);
+    setTimeout(() => {
+      addMsg('bot', confirmMsg, { isConfirm: true, question, value });
+      speak(confirmMsg, lang);
+      setAwaitConfirm({ question, value });
+    }, 300);
+  }
+
+  function handleVoiceResult(transcript, question) {
+    const r = parseInput(transcript);
+    let value = null;
+
+    if (question === 'age') value = r.age !== undefined ? r.age : null;
+    else if (question === 'occupation') value = r.occupation || null;
+    else if (question === 'income') value = r.income !== undefined ? r.income : null;
+    else if (question === 'land') value = r.land !== undefined ? r.land : parseYesNo(transcript);
+    else if (question === 'disability') value = r.disability !== undefined ? r.disability : parseYesNo(transcript);
+    else if (question === 'gender') value = r.gender || null;
+
+    if (value !== null && value !== undefined) {
+      handleTapAnswer(question, value);
+    } else {
+      const retry = lang === 'ta'
+        ? 'தெளிவாக புரியவில்லை. மீண்டும் முயற்சிக்கவும் அல்லது கீழே உள்ள பொத்தானை தட்டவும்.'
+        : lang === 'hi'
+        ? 'स्पष्ट नहीं हुआ। कृपया फिर कोशिश करें या नीचे टैप करें।'
+        : "I didn't catch that. Please try again or tap an option below.";
+      addMsg('bot', retry);
+      speak(retry, lang);
+    }
+  }
+
+  function confirmAnswer(question, value) {
+    const newProfile = { ...profileRef.current };
+    if (value !== undefined) newProfile[question] = value;
+    setProfile(newProfile);
+    setAwaitConfirm(null);
+    advanceStep(newProfile);
+  }
+
+  function rejectAnswer() {
+    setAwaitConfirm(null);
+    const reaskMsg = lang === 'ta'
+      ? 'மன்னிக்கவும்! மீண்டும் கேட்கிறேன். ' + questionText(lang, step)
+      : lang === 'hi'
+      ? 'माफ करें! फिर से पूछता हूँ। ' + questionText(lang, step)
+      : 'Sorry about that! Let me ask again. ' + questionText(lang, step);
+    setTimeout(() => {
+      addMsg('bot', reaskMsg, { question: step });
+      speak(reaskMsg, lang);
+    }, 300);
+  }
+
+  function skipOptional() {
+    const skipped = lang === 'ta' ? 'தெரியவில்லை' : lang === 'hi' ? 'पता नहीं' : "Don't know";
+    userSay(skipped);
+    confirmAnswer(step, undefined);
+  }
 
   function startListening() {
-    if (voiceDenied) return;
-    setVoiceError(null);
+    if (voiceDenied || listening || awaitConfirm) return;
     setListening(true);
-    const rec = listen(lang, (transcript, confidence) => {
+    setRetryCount(0);
+    const rec = listen(lang, (transcript) => {
       setListening(false);
-      handleVoiceResult(transcript);
+      if (awaitConfirm) {
+        const yn = parseYesNo(transcript);
+        if (yn === true) confirmAnswer(awaitConfirm.question, awaitConfirm.value);
+        else if (yn === false) rejectAnswer();
+      } else if (step !== 'consent' && step !== 'mode' && step !== 'done') {
+        handleVoiceResult(transcript, step);
+      }
     }, (err) => {
       setListening(false);
       if (err === 'denied') {
         setVoiceDenied(true);
+        addMsg('bot', lang === 'ta' ? 'மைக் அனுமதி மறுக்கப்பட்டது. கீழே உள்ள பொத்தான்களை தட்டவும்.' : lang === 'hi' ? 'माइक की अनुमति नहीं मिली। नीचे टैप करें।' : 'Mic access denied. Please tap the options below.');
       } else if (retryCount < 1) {
-        setRetryCount(c => c + 1);
-        // Retry once with English as fallback
-        const rec2 = listen('en', (t2) => { setListening(false); handleVoiceResult(t2); }, () => {
+        setRetryCount(1);
+        setListening(true);
+        listen('en', (t2) => {
           setListening(false);
-          setVoiceError('failed');
-          speak(t(lang, 'couldntHear'), lang);
+          if (step !== 'consent' && step !== 'mode' && step !== 'done') handleVoiceResult(t2, step);
+        }, () => {
+          setListening(false);
+          addMsg('bot', lang === 'en' ? "Couldn't hear clearly. Please tap an option." : "I couldn't hear. Please tap an option below.");
         });
-        setRecognition(rec2);
       } else {
-        setVoiceError(err);
-        speak(t(lang, 'couldntHear'), lang);
+        addMsg('bot', lang === 'ta' ? 'தெளிவாக கேட்கவில்லை. கீழே தட்டவும்.' : lang === 'hi' ? 'स्पष्ट नहीं सुना। नीचे टैप करें।' : "Couldn't hear. Please tap an option.");
       }
     });
-    setRecognition(rec);
   }
 
-  function handleVoiceResult(transcript) {
-    const parsed = parseFromQuestion(question, transcript);
-    if (parsed !== null && parsed !== undefined) {
-      setPendingValue(parsed);
-      setConfirming(true);
-      const readback = `${t(lang, 'iHeard')} ${formatValue(lang, question, parsed)}. ${t(lang, 'isCorrect')}`;
-      speak(readback, lang);
-    } else {
-      setVoiceError('parse_fail');
-      speak(t(lang, 'couldntHear'), lang);
-    }
-  }
-
-  function parseFromQuestion(q, text) {
-    const r = parseInput(text);
-    if (q === 'age') return r.age !== undefined ? r.age : null;
-    if (q === 'occupation') return r.occupation || null;
-    if (q === 'income') return r.income !== undefined ? r.income : null;
-    if (q === 'land') {
-      if (r.land !== undefined) return r.land;
-      const yn = parseYesNo(text);
-      return yn;
-    }
-    if (q === 'disability') {
-      if (r.disability !== undefined) return r.disability;
-      return parseYesNo(text);
-    }
-    if (q === 'gender') return r.gender || null;
-    return null;
-  }
-
-  function confirmAnswer(val) {
-    const newProfile = { ...profile };
-    if (val !== undefined) newProfile[question] = val;
-    setProfile(newProfile);
-    setConfirming(false);
-    setPendingValue(null);
-    setRetryCount(0);
-
-    const nextIndex = qIndex + 1;
-    if (nextIndex >= QUESTIONS.length) {
-      onDone();
-    } else {
-      setQIndex(nextIndex);
-      speak(questionText(lang, nextIndex), lang);
-    }
-  }
-
-  function rejectAnswer() {
-    setConfirming(false);
-    setPendingValue(null);
-    speak(qText, lang);
-  }
-
-  function tapAnswer(val) {
-    setPendingValue(val);
-    setConfirming(true);
-    const readback = `${t(lang, 'iHeard')} ${formatValue(lang, question, val)}. ${t(lang, 'isCorrect')}`;
-    speak(readback, lang);
-  }
-
-  if (confirming && pendingValue !== null) {
-    const readback = `${t(lang, 'iHeard')} ${formatValue(lang, question, pendingValue)}. ${t(lang, 'isCorrect')}`;
-    return (
-      <div className="screen">
-        {helplineVisible && <HelplineModal lang={lang} onClose={() => setHelplineVisible(false)} />}
-        <div className="confirm-box">
-          <p className="confirm-text">{readback}</p>
-          <ReplayButton text={readback} lang={lang} />
-          <div className="btn-row">
-            <button className="big-btn primary" onClick={() => confirmAnswer(pendingValue)}>{t(lang, 'yes')}</button>
-            <button className="big-btn" onClick={rejectAnswer}>{t(lang, 'no')}</button>
-          </div>
-        </div>
-        <BottomNav lang={lang} screen="ask" setScreen={setScreen} mode={mode}
-          onDeleteData={onDeleteData} onTalkHuman={onTalkHuman} />
-      </div>
-    );
-  }
-
-  const optional = ['land', 'disability', 'gender'];
-  const isOptional = optional.includes(question);
+  const lastBotMsg = [...messages].reverse().find(m => m.role === 'bot');
+  const isOptional = ['land', 'disability', 'gender'].includes(step);
 
   return (
-    <div className="screen ask-screen">
+    <div className="chat-layout">
       {helplineVisible && <HelplineModal lang={lang} onClose={() => setHelplineVisible(false)} />}
-      {voiceDenied && <div className="voice-off-banner">{t(lang, 'voiceOff')}</div>}
 
-      <div className="progress-bar-wrap">
-        <div className="progress-bar" style={{ width: `${((qIndex + 1) / QUESTIONS.length) * 100}%` }} />
-      </div>
-      <p className="step-label">Step {qIndex + 1} of {QUESTIONS.length}</p>
-
-      <div className="question-area">
-        <p className="question-text">{qText}</p>
-        <ReplayButton text={qText} lang={lang} />
-      </div>
-
-      {!voiceDenied && (
-        <MicButton onClick={startListening} listening={listening} disabled={listening} />
-      )}
-
-      {listening && <p className="listening-hint">Listening… speak now</p>}
-
-      {voiceError && (
-        <div className="voice-error-wrap">
-          <p className="voice-error">{t(lang, 'couldntHear')}</p>
-          {voiceError === 'failed' && (
-            <button className="retry-voice-btn" onClick={() => { setVoiceError(null); setRetryCount(0); }}>
-              {t(lang, 'tryVoiceAgain')}
-            </button>
-          )}
+      <div className="chat-header">
+        <span className="chat-header-icon">🏛️</span>
+        <span className="chat-header-name">Sarkari Saathi</span>
+        <div className="chat-header-actions">
+          <button className="header-btn" onClick={onTalkHuman} title="Talk to a human">📞</button>
+          <button className="header-btn danger" onClick={onDelete} title="Delete my data">🗑</button>
         </div>
+      </div>
+
+      {voiceDenied && (
+        <div className="voice-off-bar">Voice is off — tap the options to answer</div>
       )}
 
-      <div className="tap-label">— or tap an answer —</div>
-      <TapOptions lang={lang} question={question} ageInput={ageInput} setAgeInput={setAgeInput}
-        onTap={tapAnswer} />
+      <div className="chat-messages">
+        {messages.map((msg, i) => (
+          <div key={i} className={`chat-bubble-wrap ${msg.role}`}>
+            {msg.role === 'bot' && <span className="bot-avatar">🏛️</span>}
+            <div className={`chat-bubble ${msg.role}`}>
+              <p>{msg.text}</p>
+              {msg.role === 'bot' && (
+                <button className="replay-inline" onClick={() => speak(msg.text, lang)} title="Replay">▶</button>
+              )}
+            </div>
+          </div>
+        ))}
 
-      {isOptional && (
-        <button className="skip-btn" onClick={() => confirmAnswer(undefined)}>
-          {lang === 'ta' ? 'தெரியவில்லை / தவிர்' : lang === 'hi' ? 'पता नहीं / छोड़ें' : "Don't know / Skip"}
-        </button>
-      )}
+        {/* Inline action buttons attached to last bot message */}
+        {lastBotMsg?.isConsent && step === 'consent' && (
+          <div className="quick-replies">
+            <button className="qr-btn primary" onClick={handleConsentYes}>
+              {lang === 'ta' ? '✓ ஒப்புக்கொள்கிறேன்' : lang === 'hi' ? '✓ सहमत हूँ' : '✓ Agree & Start'}
+            </button>
+            <button className="qr-btn danger" onClick={onDelete}>
+              {lang === 'ta' ? '🗑 தகவல்களை நீக்கு' : lang === 'hi' ? '🗑 डेटा हटाएं' : '🗑 Delete my data'}
+            </button>
+          </div>
+        )}
 
-      <BottomNav lang={lang} screen="ask" setScreen={setScreen} mode={mode}
-        onDeleteData={onDeleteData} onTalkHuman={onTalkHuman} />
+        {lastBotMsg?.isModeQ && step === 'mode' && (
+          <div className="quick-replies">
+            <button className="qr-btn primary" onClick={() => handleModeSelect('self')}>
+              {lang === 'ta' ? '👤 என்னுடையது' : lang === 'hi' ? '👤 मेरे लिए' : '👤 For myself'}
+            </button>
+            <button className="qr-btn" onClick={() => handleModeSelect('helper')}>
+              {lang === 'ta' ? '👥 வேறொருவருக்கு' : lang === 'hi' ? '👥 किसी और के लिए' : '👥 Helping someone'}
+            </button>
+          </div>
+        )}
+
+        {awaitConfirm && (
+          <div className="quick-replies">
+            <button className="qr-btn primary" onClick={() => confirmAnswer(awaitConfirm.question, awaitConfirm.value)}>
+              {lang === 'ta' ? '✓ ஆம், சரி' : lang === 'hi' ? '✓ हाँ, सही है' : '✓ Yes, correct'}
+            </button>
+            <button className="qr-btn" onClick={rejectAnswer}>
+              {lang === 'ta' ? '✗ இல்லை, மாற்று' : lang === 'hi' ? '✗ नहीं, बदलें' : '✗ No, change it'}
+            </button>
+          </div>
+        )}
+
+        {!awaitConfirm && step !== 'consent' && step !== 'mode' && step !== 'done' && (
+          <TapOptions lang={lang} question={step} ageInput={ageInput} setAgeInput={setAgeInput}
+            onTap={(v) => handleTapAnswer(step, v)}
+            isOptional={isOptional} onSkip={skipOptional} />
+        )}
+
+        {step === 'done' && (
+          <div className="quick-replies">
+            <button className="qr-btn primary big" onClick={onResults}>
+              {lang === 'ta' ? '📋 திட்டங்களை காண்க' : lang === 'hi' ? '📋 योजनाएं देखें' : '📋 See my schemes'}
+            </button>
+          </div>
+        )}
+
+        <div ref={bottomRef} />
+      </div>
+
+      <div className="chat-input-bar">
+        {!voiceDenied && (
+          <button
+            className={`mic-fab ${listening ? 'mic-active' : ''}`}
+            onClick={startListening}
+            disabled={listening || step === 'consent' || step === 'mode' || step === 'done'}
+            aria-label="Speak"
+          >
+            {listening ? (
+              <><span className="mic-icon">⏹</span><span className="mic-label">Listening…</span></>
+            ) : (
+              <><span className="mic-icon">🎤</span><span className="mic-label">Tap to speak</span></>
+            )}
+          </button>
+        )}
+        {step === 'done' && (
+          <button className="tracker-fab" onClick={() => {}}>
+            {lang === 'ta' ? '📋 கண்காணிப்பு' : lang === 'hi' ? '📋 ट्रैकर' : '📋 Tracker'}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
-function TapOptions({ lang, question, ageInput, setAgeInput, onTap }) {
+// ---- Tap option chips ----
+function TapOptions({ lang, question, ageInput, setAgeInput, onTap, isOptional, onSkip }) {
   if (question === 'age') {
     return (
-      <div className="tap-options">
-        {AGE_BANDS.map(b => (
-          <button key={b.label} className="tap-btn" onClick={() => onTap(b.mid)}>
-            {t(lang, b.label)}
-          </button>
-        ))}
-        <div className="age-input-row">
-          <input
-            type="number" className="age-input" placeholder="Enter age"
-            value={ageInput} onChange={e => setAgeInput(e.target.value)}
-            min="1" max="120"
-          />
-          <button className="tap-btn" onClick={() => { const v = parseInt(ageInput, 10); if (v >= 1 && v <= 120) onTap(v); }}>
-            {t(lang, 'next')}
-          </button>
+      <div className="tap-section">
+        <div className="quick-replies">
+          {AGE_BANDS.map(b => (
+            <button key={b.value} className="qr-btn" onClick={() => onTap(b.value)}>{b.label}</button>
+          ))}
+        </div>
+        <div className="age-row">
+          <input type="number" className="age-input" placeholder={lang === 'ta' ? 'வயது உள்ளிடவும்' : lang === 'hi' ? 'उम्र लिखें' : 'Type exact age'} value={ageInput} onChange={e => setAgeInput(e.target.value)} min="1" max="120" />
+          <button className="qr-btn primary" onClick={() => { const v = parseInt(ageInput, 10); if (v >= 1 && v <= 120) onTap(v); }}>→</button>
         </div>
       </div>
     );
   }
   if (question === 'occupation') {
+    const labels = lang === 'ta' ? OCC_LABELS_TA : lang === 'hi' ? OCC_LABELS_HI : OCCS.map(o => o.label);
     return (
-      <div className="tap-options">
-        {OCCS.map(o => (
-          <button key={o} className="tap-btn" onClick={() => onTap(o)}>
-            {t(lang, o)}
-          </button>
+      <div className="quick-replies">
+        {OCCS.map((o, i) => (
+          <button key={o.value} className="qr-btn" onClick={() => onTap(o.value)}>{labels[i]}</button>
         ))}
       </div>
     );
   }
   if (question === 'income') {
     return (
-      <div className="tap-options">
+      <div className="quick-replies">
         {INCOME_BANDS.map(b => (
-          <button key={b.label} className="tap-btn" onClick={() => onTap(b.value)}>
-            {t(lang, b.label)}
-          </button>
+          <button key={b.value} className="qr-btn" onClick={() => onTap(b.value)}>{b.label}</button>
         ))}
       </div>
     );
   }
   if (question === 'land' || question === 'disability') {
     return (
-      <div className="tap-options">
-        <button className="tap-btn" onClick={() => onTap(true)}>{t(lang, 'yes')}</button>
-        <button className="tap-btn" onClick={() => onTap(false)}>{t(lang, 'no')}</button>
+      <div className="quick-replies">
+        <button className="qr-btn primary" onClick={() => onTap(true)}>{lang === 'ta' ? '✓ ஆம்' : lang === 'hi' ? '✓ हाँ' : '✓ Yes'}</button>
+        <button className="qr-btn" onClick={() => onTap(false)}>{lang === 'ta' ? '✗ இல்லை' : lang === 'hi' ? '✗ नहीं' : '✗ No'}</button>
+        {isOptional && <button className="qr-btn skip" onClick={onSkip}>{lang === 'ta' ? 'தெரியவில்லை' : lang === 'hi' ? 'पता नहीं' : "Don't know"}</button>}
       </div>
     );
   }
   if (question === 'gender') {
     return (
-      <div className="tap-options">
-        <button className="tap-btn" onClick={() => onTap('female')}>{t(lang, 'female')}</button>
-        <button className="tap-btn" onClick={() => onTap('male')}>{t(lang, 'male')}</button>
+      <div className="quick-replies">
+        <button className="qr-btn" onClick={() => onTap('female')}>{lang === 'ta' ? '👩 பெண்' : lang === 'hi' ? '👩 महिला' : '👩 Female'}</button>
+        <button className="qr-btn" onClick={() => onTap('male')}>{lang === 'ta' ? '👨 ஆண்' : lang === 'hi' ? '👨 पुरुष' : '👨 Male'}</button>
+        {isOptional && <button className="qr-btn skip" onClick={onSkip}>{lang === 'ta' ? 'தெரியவில்லை' : lang === 'hi' ? 'पता नहीं' : "Skip"}</button>}
       </div>
     );
   }
   return null;
 }
 
-function formatValue(lang, question, value) {
-  if (question === 'age') return `${value} ${lang === 'ta' ? 'வயது' : lang === 'hi' ? 'साल' : 'years'}`;
-  if (question === 'occupation') return t(lang, value);
-  if (question === 'income') {
-    if (value >= 100000) return `₹${(value / 100000).toFixed(1)} ${lang === 'ta' ? 'லட்சம்' : lang === 'hi' ? 'लाख' : 'lakh'}`;
-    return `₹${value}`;
-  }
-  if (question === 'land' || question === 'disability') return t(lang, value ? 'yes' : 'no');
-  if (question === 'gender') return t(lang, value);
-  return String(value);
+// ---- Results screen ----
+function ResultsScreen({ lang, profile, onDetail, onApply, onBack, onDelete, onTalkHuman, helplineVisible, setHelplineVisible }) {
+  const { likely, maybe } = getResults(profile);
+  const total = likely.length + maybe.length;
+
+  useEffect(() => {
+    const msg = total > 0
+      ? (lang === 'ta' ? `நீங்கள் ${total} திட்டங்களுக்கு தகுதி பெறலாம்.` : lang === 'hi' ? `आप ${total} योजनाओं के लिए योग्य हो सकते हैं।` : `You may qualify for ${total} scheme${total !== 1 ? 's' : ''}.`)
+      : (lang === 'ta' ? 'தற்போது பொருந்தும் திட்டங்கள் இல்லை.' : lang === 'hi' ? 'अभी कोई मेल खाती योजना नहीं।' : 'No matching schemes found.');
+    speak(msg, lang);
+  }, []);
+
+  return (
+    <div className="screen">
+      {helplineVisible && <HelplineModal lang={lang} onClose={() => setHelplineVisible(false)} />}
+      <div className="results-header">
+        <button className="back-btn" onClick={onBack}>← {lang === 'ta' ? 'திரும்பு' : lang === 'hi' ? 'वापस' : 'Back'}</button>
+        <div className="results-actions">
+          <button className="header-btn" onClick={onTalkHuman}>📞</button>
+          <button className="header-btn danger" onClick={onDelete}>🗑</button>
+        </div>
+      </div>
+      <div className="sample-banner">⚠️ {lang === 'ta' ? 'மாதிரி தகவல். உள்ளூர் அலுவலகத்தில் உறுதிப்படுத்திக் கொள்ளுங்கள்.' : lang === 'hi' ? 'नमूना जानकारी। स्थानीय कार्यालय से पुष्टि करें।' : 'Sample information. Confirm with your local office.'}</div>
+
+      <h2 className="results-title">
+        {total > 0
+          ? (lang === 'ta' ? `${total} திட்டங்கள் கண்டுபிடிக்கப்பட்டன` : lang === 'hi' ? `${total} योजनाएं मिलीं` : `${total} scheme${total !== 1 ? 's' : ''} found`)
+          : (lang === 'ta' ? 'திட்டங்கள் இல்லை' : lang === 'hi' ? 'कोई योजना नहीं' : 'No schemes found')
+        }
+      </h2>
+
+      {likely.length > 0 && (
+        <section>
+          <div className="result-section-label likely">{lang === 'ta' ? '✓ நிச்சயமாக பொருந்தும்' : lang === 'hi' ? '✓ संभावित योग्य' : '✓ Likely Eligible'}</div>
+          {likely.map(r => <SchemeCard key={r.scheme.id} result={r} lang={lang} onDetail={() => onDetail(r)} onApply={() => onApply(r.scheme)} />)}
+        </section>
+      )}
+
+      {maybe.length > 0 && (
+        <section>
+          <div className="result-section-label maybe">{lang === 'ta' ? '? ஒருவேளை பொருந்தலாம்' : lang === 'hi' ? '? शायद योग्य' : '? Maybe Eligible'}</div>
+          {maybe.map(r => <SchemeCard key={r.scheme.id} result={r} lang={lang} onDetail={() => onDetail(r)} onApply={() => onApply(r.scheme)} />)}
+        </section>
+      )}
+
+      {total === 0 && <p className="no-schemes">{lang === 'ta' ? 'தற்போது பொருந்தும் திட்டங்கள் இல்லை.' : lang === 'hi' ? 'अभी कोई मेल खाती योजना नहीं।' : 'No matching schemes at this time.'}</p>}
+    </div>
+  );
 }
 
 function SchemeCard({ result, lang, onDetail, onApply }) {
@@ -640,58 +637,66 @@ function SchemeCard({ result, lang, onDetail, onApply }) {
   return (
     <div className={`scheme-card ${status}`}>
       <h4>{scheme.name[lang] || scheme.name.en}</h4>
-      <p className="benefit-short">{scheme.benefit[lang] || scheme.benefit.en}</p>
-      {missingFields && missingFields.length > 0 && (
-        <p className="missing-fields">
-          {missingFields.map(f => t(lang, 'needsAnswer', { field: t(lang, f + 'Label') || f })).join(' · ')}
+      <p className="benefit-text">{scheme.benefit[lang] || scheme.benefit.en}</p>
+      {missingFields?.length > 0 && (
+        <p className="missing-info">
+          {lang === 'ta' ? 'தேவை: ' : lang === 'hi' ? 'चाहिए: ' : 'Needs: '}{missingFields.join(', ')}
         </p>
       )}
       <div className="card-actions">
-        <button className="card-btn" onClick={onDetail}>{t(lang, 'viewDetails')}</button>
-        <button className="card-btn primary" onClick={onApply}>{t(lang, 'applyNow')}</button>
+        <button className="card-btn" onClick={onDetail}>{lang === 'ta' ? 'விவரங்கள்' : lang === 'hi' ? 'विवरण' : 'Details'}</button>
+        <button className="card-btn primary" onClick={onApply}>{lang === 'ta' ? 'விண்ணப்பிக்கவும்' : lang === 'hi' ? 'आवेदन करें' : 'Apply'}</button>
       </div>
     </div>
   );
 }
 
-// ---- Docs screen ----
-function DocsScreen({ lang, scheme, onBack, onDeleteData, onTalkHuman, screen, setScreen, mode, helplineVisible, setHelplineVisible }) {
-  const docs = scheme.documents[lang] || scheme.documents.en;
-  const [checked, setChecked] = useState({});
-  const [photoMock, setPhotoMock] = useState({});
-
-  const missing = docs.filter((_, i) => !checked[i]);
-  useEffect(() => {
-    if (missing.length > 0) speak(missing.join(', '), lang);
-  }, []);
-
+// ---- Detail screen ----
+function DetailScreen({ lang, result, onApply, onBack, onDelete, onTalkHuman, helplineVisible, setHelplineVisible }) {
+  const { scheme, reasons, missingFields } = result;
   return (
     <div className="screen">
       {helplineVisible && <HelplineModal lang={lang} onClose={() => setHelplineVisible(false)} />}
-      <button className="back-btn" onClick={onBack}>← {t(lang, 'back')}</button>
-      <div className="sample-banner">{t(lang, 'sampleBanner')}</div>
-      <h2>{t(lang, 'documents')}</h2>
-      <ul className="doc-list">
-        {docs.map((doc, i) => (
-          <li key={i} className="doc-item">
-            <label>
-              <input type="checkbox" checked={!!checked[i]} onChange={() => setChecked(c => ({ ...c, [i]: !c[i] }))} />
-              <span className={checked[i] ? 'ticked' : ''}>{doc}</span>
-            </label>
-            <button className="photo-btn" onClick={() => setPhotoMock(p => ({ ...p, [i]: true }))}>
-              {photoMock[i] ? `✓ ${t(lang, 'ticked')}` : t(lang, 'uploadPhoto')}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <BottomNav lang={lang} screen={screen} setScreen={setScreen} mode={mode}
-        onDeleteData={onDeleteData} onTalkHuman={onTalkHuman} />
+      <div className="results-header">
+        <button className="back-btn" onClick={onBack}>←</button>
+        <div className="results-actions">
+          <button className="header-btn" onClick={onTalkHuman}>📞</button>
+          <button className="header-btn danger" onClick={onDelete}>🗑</button>
+        </div>
+      </div>
+      <div className="sample-banner">⚠️ {lang === 'ta' ? 'மாதிரி தகவல். உள்ளூர் அலுவலகத்தில் உறுதிப்படுத்திக் கொள்ளுங்கள்.' : lang === 'hi' ? 'नमूना जानकारी।' : 'Sample information. Confirm with your local office.'}</div>
+
+      <h2>{scheme.name[lang] || scheme.name.en}</h2>
+
+      <div className="detail-card">
+        <div className="detail-row"><strong>{lang === 'ta' ? 'பலன்' : lang === 'hi' ? 'लाभ' : 'Benefit'}:</strong><p>{scheme.benefit[lang] || scheme.benefit.en}</p></div>
+      </div>
+      <div className="detail-card">
+        <div className="detail-row"><strong>{lang === 'ta' ? 'ஏன் பொருந்துகிறது' : lang === 'hi' ? 'यह क्यों?' : 'Why this?'}:</strong>
+          <ul>{reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+          {missingFields?.length > 0 && <p className="missing-info">{lang === 'ta' ? 'இன்னும் தேவை: ' : lang === 'hi' ? 'अभी चाहिए: ' : 'Still needs: '}{missingFields.join(', ')}</p>}
+        </div>
+      </div>
+      <div className="detail-card">
+        <div className="detail-row"><strong>{lang === 'ta' ? 'ஆவணங்கள்' : lang === 'hi' ? 'दस्तावेज़' : 'Documents'}:</strong>
+          <ul>{(scheme.documents[lang] || scheme.documents.en).map((d, i) => <li key={i}>{d}</li>)}</ul>
+        </div>
+      </div>
+      <div className="detail-card">
+        <div className="detail-row"><strong>{lang === 'ta' ? 'எங்கே விண்ணப்பிக்கலாம்' : lang === 'hi' ? 'कहाँ आवेदन करें' : 'Where to Apply'}:</strong><p>{scheme.whereToApply[lang] || scheme.whereToApply.en}</p></div>
+        <p className="last-verified">{lang === 'ta' ? 'கடைசியாக சரிபார்க்கப்பட்டது' : lang === 'hi' ? 'अंतिम सत्यापित' : 'Last verified'}: {scheme.lastVerified}</p>
+      </div>
+
+      <button className="big-btn primary" style={{ width: '100%', marginTop: '1rem' }} onClick={onApply}>
+        {lang === 'ta' ? 'இப்போது விண்ணப்பிக்கவும்' : lang === 'hi' ? 'अभी आवेदन करें' : 'Apply Now'}
+      </button>
     </div>
   );
 }
 
 // ---- Apply screen ----
-function ApplyScreen({ lang, scheme, profile, applyName, setApplyName, onSubmit, onBack, onDeleteData, onTalkHuman, screen, setScreen, mode, helplineVisible, setHelplineVisible }) {
+function ApplyScreen({ lang, scheme, profile, onSubmit, onBack, onDelete, onTalkHuman, helplineVisible, setHelplineVisible }) {
+  const [name, setName] = useState('');
   const [localProfile, setLocalProfile] = useState({ ...profile });
 
   function handleSubmit() {
@@ -699,149 +704,103 @@ function ApplyScreen({ lang, scheme, profile, applyName, setApplyName, onSubmit,
       id: Date.now(),
       scheme: scheme.id,
       schemeName: scheme.name[lang] || scheme.name.en,
-      who: applyName || (lang === 'ta' ? 'விண்ணப்பதாரர்' : lang === 'hi' ? 'आवेदक' : 'Applicant'),
+      who: name || (lang === 'ta' ? 'விண்ணப்பதாரர்' : lang === 'hi' ? 'आवेदक' : 'Applicant'),
       status: 'submitted',
       date: new Date().toLocaleDateString(),
       remind: false,
     };
     onSubmit(app);
-    speak(t(lang, 'submitted'), lang);
   }
 
   return (
     <div className="screen">
       {helplineVisible && <HelplineModal lang={lang} onClose={() => setHelplineVisible(false)} />}
-      <button className="back-btn" onClick={onBack}>← {t(lang, 'back')}</button>
-      <div className="sample-banner">{t(lang, 'sampleBanner')}</div>
+      <div className="results-header">
+        <button className="back-btn" onClick={onBack}>←</button>
+        <div className="results-actions"><button className="header-btn danger" onClick={onDelete}>🗑</button></div>
+      </div>
+      <div className="sample-banner">⚠️ {lang === 'ta' ? 'மாதிரி விண்ணப்பம்.' : lang === 'hi' ? 'नमूना आवेदन।' : 'Sample application form.'}</div>
       <h2>{scheme.name[lang] || scheme.name.en}</h2>
 
       <div className="apply-form">
-        <label>{t(lang, 'name')}
-          <input type="text" value={applyName} onChange={e => setApplyName(e.target.value)}
-            placeholder={t(lang, 'enterName')} className="text-input" />
+        <label>{lang === 'ta' ? 'பெயர்' : lang === 'hi' ? 'नाम' : 'Name'}
+          <input type="text" className="text-input" value={name} onChange={e => setName(e.target.value)} placeholder={lang === 'ta' ? 'பெயர் உள்ளிடவும்' : lang === 'hi' ? 'नाम दर्ज करें' : 'Enter name'} />
         </label>
-
-        <label>{t(lang, 'ageLabel')}
-          <input type="number" value={localProfile.age || ''} className="text-input"
-            onChange={e => setLocalProfile(p => ({ ...p, age: parseInt(e.target.value) || undefined }))} />
+        <label>{lang === 'ta' ? 'வயது' : lang === 'hi' ? 'उम्र' : 'Age'}
+          <input type="number" className="text-input" value={localProfile.age || ''} onChange={e => setLocalProfile(p => ({ ...p, age: parseInt(e.target.value) || undefined }))} />
         </label>
-
-        <label>{t(lang, 'occupationLabel')}
-          <select value={localProfile.occupation || ''} className="text-input"
-            onChange={e => setLocalProfile(p => ({ ...p, occupation: e.target.value }))}>
+        <label>{lang === 'ta' ? 'தொழில்' : lang === 'hi' ? 'व्यवसाय' : 'Occupation'}
+          <select className="text-input" value={localProfile.occupation || ''} onChange={e => setLocalProfile(p => ({ ...p, occupation: e.target.value }))}>
             <option value="">—</option>
-            {OCCS.map(o => <option key={o} value={o}>{t(lang, o)}</option>)}
-          </select>
-        </label>
-
-        <label>{t(lang, 'incomeLabel')}
-          <select value={localProfile.income || ''} className="text-input"
-            onChange={e => setLocalProfile(p => ({ ...p, income: parseInt(e.target.value) }))}>
-            <option value="">—</option>
-            {INCOME_BANDS.map(b => <option key={b.label} value={b.value}>{t(lang, b.label)}</option>)}
+            {OCCS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </label>
       </div>
 
-      <button className="big-btn primary" onClick={handleSubmit}>{t(lang, 'markSubmitted')}</button>
-      <BottomNav lang={lang} screen={screen} setScreen={setScreen} mode={mode}
-        onDeleteData={onDeleteData} onTalkHuman={onTalkHuman} />
+      <button className="big-btn primary" style={{ width: '100%', marginTop: '1rem' }} onClick={handleSubmit}>
+        {lang === 'ta' ? '✓ சமர்ப்பிக்கப்பட்டதாக குறிக்கவும்' : lang === 'hi' ? '✓ जमा किया हुआ चिह्नित करें' : '✓ Mark as Submitted'}
+      </button>
     </div>
   );
 }
 
 // ---- Tracker screen ----
-const STATUS_OPTIONS = ['docsPending', 'submitted', 'underReview', 'approved', 'rejected'];
-
-function TrackerScreen({ lang, applications, setApplications, onDeleteData, onTalkHuman, screen, setScreen, mode, reminderMsg, setReminderMsg, helplineVisible, setHelplineVisible }) {
-  function updateStatus(id, status) {
-    setApplications(apps => apps.map(a => a.id === id ? { ...a, status } : a));
-  }
-
-  function setReminder(app) {
-    const msg = `${t(lang, 'reminderSet')} — ${app.schemeName}`;
-    setReminderMsg(msg);
-    setApplications(apps => apps.map(a => a.id === app.id ? { ...a, remind: true } : a));
-    speak(msg, lang);
-    setTimeout(() => setReminderMsg(null), 4000);
-  }
+function TrackerScreen({ lang, applications, setApplications, onDelete, onTalkHuman, reminderMsg, setReminderMsg, helplineVisible, setHelplineVisible, onBack }) {
+  const statuses = [
+    { value: 'docsPending', label: lang === 'ta' ? 'ஆவணங்கள் நிலுவை' : lang === 'hi' ? 'दस्तावेज़ लंबित' : 'Documents Pending' },
+    { value: 'submitted', label: lang === 'ta' ? 'சமர்ப்பிக்கப்பட்டது' : lang === 'hi' ? 'जमा किया' : 'Submitted' },
+    { value: 'underReview', label: lang === 'ta' ? 'மதிப்பாய்வில்' : lang === 'hi' ? 'समीक्षा में' : 'Under Review' },
+    { value: 'approved', label: lang === 'ta' ? 'அங்கீகரிக்கப்பட்டது' : lang === 'hi' ? 'स्वीकृत' : 'Approved' },
+    { value: 'rejected', label: lang === 'ta' ? 'நிராகரிக்கப்பட்டது' : lang === 'hi' ? 'अस्वीकृत' : 'Rejected' },
+  ];
 
   return (
     <div className="screen">
       {helplineVisible && <HelplineModal lang={lang} onClose={() => setHelplineVisible(false)} />}
-      <h2>{t(lang, 'tracker')}</h2>
-      {reminderMsg && <div className="reminder-toast">{reminderMsg}</div>}
-      {applications.length === 0 && <p>{lang === 'ta' ? 'விண்ணப்பங்கள் இல்லை.' : lang === 'hi' ? 'कोई आवेदन नहीं।' : 'No applications yet.'}</p>}
-      {applications.map(app => (
-        <div key={app.id} className="tracker-card">
-          <h4>{app.schemeName}</h4>
-          <p>{app.who} · {app.date}</p>
-          <select value={app.status} className="status-select"
-            onChange={e => updateStatus(app.id, e.target.value)}>
-            {STATUS_OPTIONS.map(s => (
-              <option key={s} value={s}>{t(lang, s)}</option>
-            ))}
-          </select>
-          {!app.remind && (
-            <button className="remind-btn" onClick={() => setReminder(app)}>{t(lang, 'remindMe')}</button>
-          )}
-          {app.remind && <span className="reminder-set">🔔 {t(lang, 'reminderSet')}</span>}
-        </div>
-      ))}
-      <BottomNav lang={lang} screen={screen} setScreen={setScreen} mode={mode}
-        onDeleteData={onDeleteData} onTalkHuman={onTalkHuman} />
-    </div>
-  );
-}
-
-// ---- Helper dashboard ----
-function HelperDash({ lang, helperLog, applications, onDeleteData, onTalkHuman, screen, setScreen, mode, helplineVisible, setHelplineVisible }) {
-  const thisWeek = applications.filter(a => {
-    const d = new Date(a.date);
-    const now = new Date();
-    const diff = (now - d) / (1000 * 60 * 60 * 24);
-    return diff <= 7;
-  });
-
-  const statusCounts = {};
-  applications.forEach(a => { statusCounts[a.status] = (statusCounts[a.status] || 0) + 1; });
-
-  return (
-    <div className="screen">
-      {helplineVisible && <HelplineModal lang={lang} onClose={() => setHelplineVisible(false)} />}
-      <h2>{t(lang, 'helperDash')}</h2>
-      <div className="helper-stats">
-        <div className="stat-box">
-          <div className="stat-num">{applications.length}</div>
-          <div className="stat-label">{t(lang, 'peopleHelped')}</div>
-        </div>
-        <div className="stat-box">
-          <div className="stat-num">{thisWeek.length}</div>
-          <div className="stat-label">{t(lang, 'appsThisWeek')}</div>
+      <div className="results-header">
+        <button className="back-btn" onClick={onBack}>← {lang === 'ta' ? 'திரும்பு' : lang === 'hi' ? 'वापस' : 'Back'}</button>
+        <div className="results-actions">
+          <button className="header-btn" onClick={onTalkHuman}>📞</button>
+          <button className="header-btn danger" onClick={onDelete}>🗑</button>
         </div>
       </div>
-      <div className="status-breakdown">
-        {Object.entries(statusCounts).map(([s, n]) => (
-          <div key={s} className="status-row">
-            <span>{t(lang, s)}</span>
-            <span className="status-count">{n}</span>
+      <h2>{lang === 'ta' ? 'விண்ணப்ப கண்காணிப்பு' : lang === 'hi' ? 'आवेदन ट्रैकर' : 'Application Tracker'}</h2>
+      {reminderMsg && <div className="reminder-toast">🔔 {reminderMsg}</div>}
+      {applications.length === 0 && <p className="no-schemes">{lang === 'ta' ? 'விண்ணப்பங்கள் இல்லை.' : lang === 'hi' ? 'कोई आवेदन नहीं।' : 'No applications yet.'}</p>}
+      {applications.map(app => {
+        const statusLabel = statuses.find(s => s.value === app.status)?.label || app.status;
+        return (
+          <div key={app.id} className="tracker-card">
+            <h4>{app.schemeName}</h4>
+            <p>{app.who} · {app.date}</p>
+            <select className="status-select" value={app.status} onChange={e => setApplications(apps => apps.map(a => a.id === app.id ? { ...a, status: e.target.value } : a))}>
+              {statuses.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+            </select>
+            {!app.remind && (
+              <button className="remind-btn" onClick={() => {
+                const msg = `${app.schemeName} — ${lang === 'ta' ? 'நினைவூட்டல் அமைக்கப்பட்டது' : lang === 'hi' ? 'रिमाइंडर सेट' : 'Reminder set'}`;
+                setReminderMsg(msg);
+                setApplications(apps => apps.map(a => a.id === app.id ? { ...a, remind: true } : a));
+                speak(msg, lang);
+                setTimeout(() => setReminderMsg(null), 4000);
+              }}>🔔 {lang === 'ta' ? 'நினைவூட்டு' : lang === 'hi' ? 'याद दिलाएं' : 'Remind me'}</button>
+            )}
+            {app.remind && <span className="reminder-set">🔔 {lang === 'ta' ? 'நினைவூட்டல் உள்ளது' : lang === 'hi' ? 'रिमाइंडर सेट' : 'Reminder set'}</span>}
           </div>
-        ))}
-      </div>
-      {applications.length === 0 && <p style={{ marginTop: '1rem' }}>{lang === 'ta' ? 'இன்னும் விண்ணப்பங்கள் இல்லை.' : 'No applications yet.'}</p>}
-      <BottomNav lang={lang} screen={screen} setScreen={setScreen} mode={mode}
-        onDeleteData={onDeleteData} onTalkHuman={onTalkHuman} />
+        );
+      })}
     </div>
   );
 }
 
 function HelplineModal({ lang, onClose }) {
+  const msg = lang === 'ta' ? 'இது ஒரு மாதிரி மட்டுமே. உண்மையான ஹெல்ப்லைன்: 1800-XXX-XXXX' : lang === 'hi' ? 'यह केवल नमूना है। असली हेल्पलाइन: 1800-XXX-XXXX' : 'This is a placeholder only. Real helpline: 1800-XXX-XXXX';
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-box" onClick={e => e.stopPropagation()}>
-        <h3>{t(lang, 'talkHuman')}</h3>
-        <p>{t(lang, 'helplineNote')}</p>
-        <button className="big-btn" onClick={onClose}>{t(lang, 'close')}</button>
+        <h3>📞 {lang === 'ta' ? 'ஒரு மனிதரிடம் பேசுங்கள்' : lang === 'hi' ? 'किसी इंसान से बात करें' : 'Talk to a Human'}</h3>
+        <p>{msg}</p>
+        <button className="big-btn primary" onClick={onClose}>{lang === 'ta' ? 'மூடு' : lang === 'hi' ? 'बंद करें' : 'Close'}</button>
       </div>
     </div>
   );
