@@ -1,0 +1,211 @@
+// 12 invented sample schemes — no real scheme names or real thresholds
+const schemes = [
+  {
+    id: 'senior-pension',
+    name: { en: 'Elder Support Pension', ta: 'முதியோர் ஆதரவு ஓய்வூதியம்', hi: 'वृद्ध सहायता पेंशन' },
+    benefit: { en: 'Monthly pension of ₹1,200 for eligible seniors', ta: 'தகுதியான முதியவர்களுக்கு மாதாந்திர ₹1,200 ஓய்வூதியம்', hi: 'पात्र वरिष्ठ नागरिकों के लिए ₹1,200 मासिक पेंशन' },
+    rules: {
+      minAge: 60,
+      maxIncome: 100000,
+    },
+    documents: {
+      en: ['Age proof', 'Income certificate', 'Bank passbook copy', 'Ration card'],
+      ta: ['வயது சான்று', 'வருமான சான்றிதழ்', 'வங்கி பாஸ்புக் நகல்', 'ரேஷன் கார்டு'],
+      hi: ['आयु प्रमाण', 'आय प्रमाण पत्र', 'बैंक पासबुक कॉपी', 'राशन कार्ड'],
+    },
+    whereToApply: { en: 'District Social Welfare Office', ta: 'மாவட்ட சமூக நலன் அலுவலகம்', hi: 'जिला समाज कल्याण कार्यालय' },
+    lastVerified: '2024-10',
+    source: 'placeholder',
+  },
+  {
+    id: 'women-aid',
+    name: { en: "Women's Livelihood Support", ta: 'பெண்களுக்கான வாழ்வாதார உதவி', hi: 'महिला आजीविका सहायता' },
+    benefit: { en: 'One-time grant of ₹5,000 for livelihood tools', ta: 'வாழ்வாதார கருவிகளுக்கு ₹5,000 ஒருமுறை மானியம்', hi: 'आजीविका उपकरणों के लिए ₹5,000 एकमुश्त अनुदान' },
+    rules: {
+      gender: 'female',
+      maxIncome: 250000,
+    },
+    documents: {
+      en: ['ID proof', 'Income certificate', 'Self-help group membership (if any)'],
+      ta: ['அடையாள சான்று', 'வருமான சான்றிதழ்', 'சுய உதவி குழு உறுப்பினர் (இருந்தால்)'],
+      hi: ['पहचान प्रमाण', 'आय प्रमाण पत्र', 'स्वयं सहायता समूह सदस्यता (यदि हो)'],
+    },
+    whereToApply: { en: 'Block Development Office', ta: 'தொகுதி வளர்ச்சி அலுவலகம்', hi: 'प्रखंड विकास कार्यालय' },
+    lastVerified: '2024-11',
+    source: 'placeholder',
+  },
+  {
+    id: 'farmer-aid',
+    name: { en: 'Small Farmer Input Subsidy', ta: 'சிறு விவசாயி உள்ளீட்டு மானியம்', hi: 'लघु किसान इनपुट सब्सिडी' },
+    benefit: { en: 'Subsidised seeds, fertiliser and tools annually', ta: 'வருடாந்திர மானியத்தில் விதைகள், உரம் மற்றும் கருவிகள்', hi: 'वार्षिक सब्सिडी पर बीज, उर्वरक और उपकरण' },
+    rules: {
+      occupation: 'farmer',
+      land: true,
+      maxIncome: 250000,
+    },
+    documents: {
+      en: ['Land records', 'Farmer ID', 'Income certificate'],
+      ta: ['நில பதிவேடு', 'விவசாயி அடையாள அட்டை', 'வருமான சான்றிதழ்'],
+      hi: ['भूमि अभिलेख', 'किसान पहचान पत्र', 'आय प्रमाण पत्र'],
+    },
+    whereToApply: { en: 'Agriculture Department Office', ta: 'வேளாண்மை துறை அலுவலகம்', hi: 'कृषि विभाग कार्यालय' },
+    lastVerified: '2024-09',
+    source: 'placeholder',
+  },
+  {
+    id: 'landless-worker',
+    name: { en: 'Landless Worker Welfare Fund', ta: 'நிலமற்ற தொழிலாளர் நலன் நிதி', hi: 'भूमिहीन मजदूर कल्याण कोष' },
+    benefit: { en: '₹2,000 per month during lean season', ta: 'குறைந்த சீசனில் மாதம் ₹2,000', hi: 'धीमे मौसम में प्रति माह ₹2,000' },
+    rules: {
+      occupation: 'worker',
+      land: false,
+      maxIncome: 100000,
+    },
+    documents: {
+      en: ['Labour card', 'ID proof', 'No-land certificate'],
+      ta: ['தொழிலாளர் அட்டை', 'அடையாள சான்று', 'நிலமற்ற சான்றிதழ்'],
+      hi: ['श्रम कार्ड', 'पहचान प्रमाण', 'भूमिहीन प्रमाण पत्र'],
+    },
+    whereToApply: { en: 'Labour Department Office', ta: 'தொழிலாளர் துறை அலுவலகம்', hi: 'श्रम विभाग कार्यालय' },
+    lastVerified: '2024-10',
+    source: 'placeholder',
+  },
+  {
+    id: 'scholarship',
+    name: { en: 'Merit Scholarship for Students', ta: 'மாணவர்களுக்கான தகுதி உதவித்தொகை', hi: 'छात्रों के लिए मेरिट छात्रवृत्ति' },
+    benefit: { en: '₹8,000 per year for education expenses', ta: 'கல்வி செலவுகளுக்கு வருடம் ₹8,000', hi: 'शिक्षा खर्च के लिए प्रति वर्ष ₹8,000' },
+    rules: {
+      occupation: 'student',
+      maxAge: 25,
+      maxIncome: 250000,
+    },
+    documents: {
+      en: ['School/college enrolment proof', 'Mark sheet', 'Income certificate'],
+      ta: ['பள்ளி/கல்லூரி சேர்க்கை சான்று', 'மதிப்பெண் பட்டியல்', 'வருமான சான்றிதழ்'],
+      hi: ['विद्यालय/महाविद्यालय नामांकन प्रमाण', 'अंक पत्र', 'आय प्रमाण पत्र'],
+    },
+    whereToApply: { en: 'Education Department / School office', ta: 'கல்வி துறை / பள்ளி அலுவலகம்', hi: 'शिक्षा विभाग / विद्यालय कार्यालय' },
+    lastVerified: '2024-11',
+    source: 'placeholder',
+  },
+  {
+    id: 'girl-student-grant',
+    name: { en: 'Girl Student Achievement Grant', ta: 'மாணவி சாதனை மானியம்', hi: 'छात्रा उपलब्धि अनुदान' },
+    benefit: { en: '₹3,000 on passing class 10 and 12', ta: 'வகுப்பு 10 மற்றும் 12 தேர்ச்சிக்கு ₹3,000', hi: 'कक्षा 10 और 12 पास करने पर ₹3,000' },
+    rules: {
+      gender: 'female',
+      occupation: 'student',
+      maxAge: 20,
+    },
+    documents: {
+      en: ['Mark sheet', 'School certificate', 'ID proof'],
+      ta: ['மதிப்பெண் பட்டியல்', 'பள்ளி சான்றிதழ்', 'அடையாள சான்று'],
+      hi: ['अंक पत्र', 'विद्यालय प्रमाण पत्र', 'पहचान प्रमाण'],
+    },
+    whereToApply: { en: 'District Education Office', ta: 'மாவட்ட கல்வி அலுவலகம்', hi: 'जिला शिक्षा कार्यालय' },
+    lastVerified: '2024-08',
+    source: 'placeholder',
+  },
+  {
+    id: 'disability-aid',
+    name: { en: 'Disability Support Allowance', ta: 'மாற்றுத்திறனாளி ஆதரவு கொடுப்பனவு', hi: 'विकलांगता सहायता भत्ता' },
+    benefit: { en: '₹1,500 per month and free assistive devices', ta: 'மாதம் ₹1,500 மற்றும் இலவச உதவி சாதனங்கள்', hi: 'प्रति माह ₹1,500 और मुफ्त सहायक उपकरण' },
+    rules: {
+      disability: true,
+      maxIncome: 250000,
+    },
+    documents: {
+      en: ['Disability certificate', 'ID proof', 'Income certificate'],
+      ta: ['மாற்றுத்திறன் சான்றிதழ்', 'அடையாள சான்று', 'வருமான சான்றிதழ்'],
+      hi: ['विकलांगता प्रमाण पत्र', 'पहचान प्रमाण', 'आय प्रमाण पत्र'],
+    },
+    whereToApply: { en: 'District Disability Welfare Office', ta: 'மாவட்ட மாற்றுத்திறன் நலன் அலுவலகம்', hi: 'जिला विकलांगता कल्याण कार्यालय' },
+    lastVerified: '2024-10',
+    source: 'placeholder',
+  },
+  {
+    id: 'health-cover',
+    name: { en: 'Family Health Protection Scheme', ta: 'குடும்ப சுகாதார பாதுகாப்பு திட்டம்', hi: 'पारिवारिक स्वास्थ्य सुरक्षा योजना' },
+    benefit: { en: 'Up to ₹50,000 annual health cover for family', ta: 'குடும்பத்திற்கு வருடம் ₹50,000 வரை சுகாதார கவரேஜ்', hi: 'परिवार के लिए ₹50,000 वार्षिक स्वास्थ्य कवर' },
+    rules: {
+      maxIncome: 500000,
+    },
+    documents: {
+      en: ['Family ID / Ration card', 'Income certificate'],
+      ta: ['குடும்ப அடையாள அட்டை / ரேஷன் கார்டு', 'வருமான சான்றிதழ்'],
+      hi: ['परिवार पहचान पत्र / राशन कार्ड', 'आय प्रमाण पत्र'],
+    },
+    whereToApply: { en: 'Primary Health Centre or District Hospital', ta: 'முதல்நிலை சுகாதார நிலையம் அல்லது மாவட்ட மருத்துவமனை', hi: 'प्राथमिक स्वास्थ्य केंद्र या जिला अस्पताल' },
+    lastVerified: '2024-11',
+    source: 'placeholder',
+  },
+  {
+    id: 'housing',
+    name: { en: 'Rural Housing Assistance', ta: 'கிராமப்புற வீட்டு உதவி', hi: 'ग्रामीण आवास सहायता' },
+    benefit: { en: '₹1,20,000 grant for constructing a pucca house', ta: 'பக்கா வீடு கட்டுவதற்கு ₹1,20,000 மானியம்', hi: 'पक्का मकान बनाने के लिए ₹1,20,000 अनुदान' },
+    rules: {
+      maxIncome: 100000,
+      land: true,
+    },
+    documents: {
+      en: ['Land records', 'Income certificate', 'No existing pucca house certificate'],
+      ta: ['நில பதிவேடு', 'வருமான சான்றிதழ்', 'சொந்த வீடு இல்லாத சான்றிதழ்'],
+      hi: ['भूमि अभिलेख', 'आय प्रमाण पत्र', 'पक्का मकान न होने का प्रमाण'],
+    },
+    whereToApply: { en: 'Panchayat Office / Block Office', ta: 'பஞ்சாயத்து அலுவலகம் / தொகுதி அலுவலகம்', hi: 'पंचायत कार्यालय / प्रखंड कार्यालय' },
+    lastVerified: '2024-09',
+    source: 'placeholder',
+  },
+  {
+    id: 'skill-training',
+    name: { en: 'Free Skill Training Programme', ta: 'இலவச திறன் பயிற்சி திட்டம்', hi: 'मुफ्त कौशल प्रशिक्षण कार्यक्रम' },
+    benefit: { en: 'Free 3-month vocational training with stipend', ta: '3 மாத தொழில் பயிற்சி, stipend உடன் இலவசம்', hi: 'वजीफे के साथ 3 माह मुफ्त व्यावसायिक प्रशिक्षण' },
+    rules: {
+      minAge: 18,
+      maxAge: 35,
+      maxIncome: 250000,
+    },
+    documents: {
+      en: ['ID proof', 'Age proof', 'Income certificate'],
+      ta: ['அடையாள சான்று', 'வயது சான்று', 'வருமான சான்றிதழ்'],
+      hi: ['पहचान प्रमाण', 'आयु प्रमाण', 'आय प्रमाण पत्र'],
+    },
+    whereToApply: { en: 'Skill Development Centre', ta: 'திறன் மேம்பாட்டு மையம்', hi: 'कौशल विकास केंद्र' },
+    lastVerified: '2024-11',
+    source: 'placeholder',
+  },
+  {
+    id: 'worker-accident',
+    name: { en: 'Worker Accident Compensation', ta: 'தொழிலாளர் விபத்து இழப்பீடு', hi: 'मजदूर दुर्घटना मुआवजा' },
+    benefit: { en: '₹2 lakh compensation on work injury', ta: 'பணி காயத்தில் ₹2 லட்சம் இழப்பீடு', hi: 'कार्य चोट पर ₹2 लाख मुआवजा' },
+    rules: {
+      occupation: 'worker',
+    },
+    documents: {
+      en: ['Labour card', 'FIR / Medical report', 'ID proof'],
+      ta: ['தொழிலாளர் அட்டை', 'FIR / மருத்துவ அறிக்கை', 'அடையாள சான்று'],
+      hi: ['श्रम कार्ड', 'FIR / मेडिकल रिपोर्ट', 'पहचान प्रमाण'],
+    },
+    whereToApply: { en: 'Labour Commissioner Office', ta: 'தொழிலாளர் ஆணையர் அலுவலகம்', hi: 'श्रम आयुक्त कार्यालय' },
+    lastVerified: '2024-10',
+    source: 'placeholder',
+  },
+  {
+    id: 'senior-health',
+    name: { en: 'Senior Citizen Health Camp Access', ta: 'முதியோர் சுகாதார முகாம் அணுகல்', hi: 'वरिष्ठ नागरिक स्वास्थ्य शिविर पहुँच' },
+    benefit: { en: 'Free monthly health check-up at district camp', ta: 'மாவட்ட முகாமில் இலவச மாதாந்திர சுகாதார பரிசோதனை', hi: 'जिला शिविर में मुफ्त मासिक स्वास्थ्य जांच' },
+    rules: {
+      minAge: 60,
+    },
+    documents: {
+      en: ['Age proof', 'ID proof'],
+      ta: ['வயது சான்று', 'அடையாள சான்று'],
+      hi: ['आयु प्रमाण', 'पहचान प्रमाण'],
+    },
+    whereToApply: { en: 'District Hospital', ta: 'மாவட்ட மருத்துவமனை', hi: 'जिला अस्पताल' },
+    lastVerified: '2024-11',
+    source: 'placeholder',
+  },
+];
+
+export default schemes;
