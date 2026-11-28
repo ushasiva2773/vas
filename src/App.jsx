@@ -91,7 +91,7 @@ export default function App() {
   const stored = loadStorage();
 
   const [screen, setScreen] = useState(stored.screen || SCREENS.lang);
-  const [lang, setLang] = useState(stored.lang || 'ta');
+  const [lang, setLang] = useState(stored.lang || 'en');
   const [mode, setMode] = useState(stored.mode || 'self');
   const [profile, setProfile] = useState(stored.profile || {});
   const [applications, setApplications] = useState(stored.applications || []);
@@ -126,7 +126,7 @@ export default function App() {
 
   function handleDeleteData() {
     localStorage.removeItem('ss_data');
-    setScreen(SCREENS.lang); setLang('ta'); setMode('self');
+    setScreen(SCREENS.lang); setLang('en'); setMode('self');
     setProfile({}); setApplications([]); setHelperLog([]);
     setQIndex(0); setPendingValue(null); setConfirming(false);
   }
@@ -138,40 +138,12 @@ export default function App() {
 
   // ---- Language screen ----
   if (screen === SCREENS.lang) {
-    return (
-      <div className="screen lang-screen">
-        <h1 className="app-title">{t(lang, 'appName')}</h1>
-        <p className="welcome-text">{t('en', 'welcome')}</p>
-        <div className="btn-row">
-          {['ta', 'hi', 'en'].map(l => (
-            <button key={l} className="lang-btn" onClick={() => {
-              setLang(l); speak(t(l, 'forSelf'), l); goTo(SCREENS.mode);
-            }}>
-              {l === 'ta' ? 'தமிழ்' : l === 'hi' ? 'हिन्दी' : 'English'}
-            </button>
-          ))}
-        </div>
-      </div>
-    );
+    return <LangScreen onSelect={(l) => { setLang(l); goTo(SCREENS.mode); }} />;
   }
 
   // ---- Mode screen ----
   if (screen === SCREENS.mode) {
-    const msg = t(lang, 'forSelf') + ' ' + t(lang, 'forOther');
-    return (
-      <div className="screen">
-        <h2>{msg}</h2>
-        <ReplayButton text={msg} lang={lang} />
-        <div className="btn-row">
-          <button className="big-btn" onClick={() => { setMode('self'); goTo(SCREENS.consent); speak(t(lang, 'consentText'), lang); }}>
-            {t(lang, 'selfMode')}
-          </button>
-          <button className="big-btn" onClick={() => { setMode('helper'); goTo(SCREENS.consent); speak(t(lang, 'consentText'), lang); }}>
-            {t(lang, 'helperMode')}
-          </button>
-        </div>
-      </div>
-    );
+    return <ModeScreen lang={lang} onSelect={(m) => { setMode(m); goTo(SCREENS.consent); speak(t(lang, 'consentText'), lang); }} />;
   }
 
   // ---- Consent screen ----
@@ -359,6 +331,61 @@ export default function App() {
   return <div className="screen"><p>Loading…</p></div>;
 }
 
+// ---- Language selection screen ----
+function LangScreen({ onSelect }) {
+  useEffect(() => {
+    speak('Welcome to Sarkari Saathi! Which language do you prefer?', 'en');
+  }, []);
+
+  return (
+    <div className="screen lang-screen">
+      <h1 className="app-title">Sarkari Saathi</h1>
+      <p className="welcome-text">Welcome! Choose your language.</p>
+      <div className="lang-btn-group">
+        <button className="lang-btn lang-btn-primary" onClick={() => { stopSpeaking(); speak('For yourself, or helping someone?', 'en'); onSelect('en'); }}>
+          🇬🇧 English
+          <span className="lang-default-badge">Default</span>
+        </button>
+        <button className="lang-btn" onClick={() => { stopSpeaking(); speak('நீங்கள் யாருக்காக விண்ணப்பிக்கிறீர்கள்?', 'ta'); onSelect('ta'); }}>
+          தமிழ்
+        </button>
+        <button className="lang-btn" onClick={() => { stopSpeaking(); speak('यह किसके लिए है?', 'hi'); onSelect('hi'); }}>
+          हिन्दी
+        </button>
+      </div>
+      <p className="lang-hint">Tap to select · You can speak in Tamil, Hindi, or English at any time</p>
+    </div>
+  );
+}
+
+// ---- Mode screen ----
+function ModeScreen({ lang, onSelect }) {
+  const msg = lang === 'ta'
+    ? 'இது உங்களுக்காகவா அல்லது வேறொருவருக்கு உதவுகிறீர்களா?'
+    : lang === 'hi'
+    ? 'यह आपके लिए है या किसी और की मदद कर रहे हैं?'
+    : 'Is this for yourself, or are you helping someone else?';
+
+  useEffect(() => {
+    speak(msg, lang);
+  }, []);
+
+  return (
+    <div className="screen">
+      <h2>{msg}</h2>
+      <ReplayButton text={msg} lang={lang} />
+      <div className="btn-row" style={{ marginTop: '1.5rem' }}>
+        <button className="big-btn primary" onClick={() => onSelect('self')}>
+          {t(lang, 'selfMode')}
+        </button>
+        <button className="big-btn" onClick={() => onSelect('helper')}>
+          {t(lang, 'helperMode')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ---- Helper: question text ----
 function questionText(lang, index) {
   const keys = ['askAge', 'askOccupation', 'askIncome', 'askLand', 'askDisability', 'askGender'];
@@ -387,11 +414,10 @@ function AskScreen({ lang, profile, setProfile, qIndex, setQIndex, pendingValue,
         setVoiceDenied(true);
       } else if (retryCount < 1) {
         setRetryCount(c => c + 1);
-        const altLang = lang === 'ta' ? 'en' : 'ta';
-        const rec2 = listen(altLang, (t2) => { setListening(false); handleVoiceResult(t2); }, () => {
+        // Retry once with English as fallback
+        const rec2 = listen('en', (t2) => { setListening(false); handleVoiceResult(t2); }, () => {
           setListening(false);
           setVoiceError('failed');
-          setVoiceDenied(true);
           speak(t(lang, 'couldntHear'), lang);
         });
         setRecognition(rec2);
@@ -435,7 +461,8 @@ function AskScreen({ lang, profile, setProfile, qIndex, setQIndex, pendingValue,
   }
 
   function confirmAnswer(val) {
-    const newProfile = { ...profile, [question]: val };
+    const newProfile = { ...profile };
+    if (val !== undefined) newProfile[question] = val;
     setProfile(newProfile);
     setConfirming(false);
     setPendingValue(null);
@@ -482,30 +509,50 @@ function AskScreen({ lang, profile, setProfile, qIndex, setQIndex, pendingValue,
     );
   }
 
+  const optional = ['land', 'disability', 'gender'];
+  const isOptional = optional.includes(question);
+
   return (
     <div className="screen ask-screen">
       {helplineVisible && <HelplineModal lang={lang} onClose={() => setHelplineVisible(false)} />}
       {voiceDenied && <div className="voice-off-banner">{t(lang, 'voiceOff')}</div>}
+
+      <div className="progress-bar-wrap">
+        <div className="progress-bar" style={{ width: `${((qIndex + 1) / QUESTIONS.length) * 100}%` }} />
+      </div>
+      <p className="step-label">Step {qIndex + 1} of {QUESTIONS.length}</p>
+
       <div className="question-area">
         <p className="question-text">{qText}</p>
         <ReplayButton text={qText} lang={lang} />
       </div>
 
-      {voiceError && voiceError !== 'failed' && (
-        <p className="voice-error">{t(lang, 'couldntHear')}</p>
-      )}
-      {voiceError === 'failed' && (
-        <button className="retry-voice-btn" onClick={() => { setVoiceDenied(false); setVoiceError(null); }}>
-          {t(lang, 'tryVoiceAgain')}
-        </button>
-      )}
-
       {!voiceDenied && (
         <MicButton onClick={startListening} listening={listening} disabled={listening} />
       )}
 
+      {listening && <p className="listening-hint">Listening… speak now</p>}
+
+      {voiceError && (
+        <div className="voice-error-wrap">
+          <p className="voice-error">{t(lang, 'couldntHear')}</p>
+          {voiceError === 'failed' && (
+            <button className="retry-voice-btn" onClick={() => { setVoiceError(null); setRetryCount(0); }}>
+              {t(lang, 'tryVoiceAgain')}
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="tap-label">— or tap an answer —</div>
       <TapOptions lang={lang} question={question} ageInput={ageInput} setAgeInput={setAgeInput}
         onTap={tapAnswer} />
+
+      {isOptional && (
+        <button className="skip-btn" onClick={() => confirmAnswer(undefined)}>
+          {lang === 'ta' ? 'தெரியவில்லை / தவிர்' : lang === 'hi' ? 'पता नहीं / छोड़ें' : "Don't know / Skip"}
+        </button>
+      )}
 
       <BottomNav lang={lang} screen="ask" setScreen={setScreen} mode={mode}
         onDeleteData={onDeleteData} onTalkHuman={onTalkHuman} />

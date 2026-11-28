@@ -74,6 +74,37 @@ body {
   margin-top: 1rem;
 }
 
+.lang-btn-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 320px;
+  margin: 1.5rem auto;
+}
+
+.lang-btn-primary {
+  background: var(--primary) !important;
+  color: #fff !important;
+  border-color: var(--primary) !important;
+  position: relative;
+}
+
+.lang-default-badge {
+  font-size: 0.7rem;
+  background: rgba(255,255,255,0.3);
+  border-radius: 10px;
+  padding: 2px 8px;
+  margin-left: 8px;
+}
+
+.lang-hint {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-align: center;
+  margin-top: 0.5rem;
+}
+
 .lang-btn, .big-btn, .tap-btn {
   min-height: 56px;
   padding: 12px 24px;
@@ -119,6 +150,62 @@ body {
 }
 
 .replay-btn:hover { background: var(--border); }
+
+.progress-bar-wrap {
+  height: 6px;
+  background: var(--border);
+  border-radius: 3px;
+  margin-bottom: 4px;
+}
+
+.progress-bar {
+  height: 6px;
+  background: var(--primary);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.step-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+}
+
+.listening-hint {
+  text-align: center;
+  color: var(--primary);
+  font-weight: 600;
+  animation: pulse 1s infinite;
+  font-size: 0.95rem;
+  margin-top: -0.5rem;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+.tap-label {
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin: 0.75rem 0 0.25rem;
+}
+
+.skip-btn {
+  display: block;
+  width: 100%;
+  margin-top: 0.75rem;
+  padding: 10px;
+  background: none;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.voice-error-wrap { margin: 0.5rem 0; }
 
 .question-area {
   margin: 1.5rem 0;
